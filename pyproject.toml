@@ -5,6 +5,7 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
+    "bdshare>=1.2.1",
     "beautifulsoup4>=4.14.3",
     "fastapi>=0.135.1",
     "httpx>=0.28.1",
