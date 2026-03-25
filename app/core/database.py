@@ -1,8 +1,10 @@
 from motor.motor_asyncio import AsyncIOMotorClient
 import os
+from dotenv import load_dotenv
 
-# For MVP, we'll use a local MongoDB or a placeholder URI
-# You can update this in your .env file later
+# Load environment variables from .env file
+load_dotenv()
+
 MONGODB_URL = os.getenv("MONGODB_URL", "mongodb://localhost:27017")
 DATABASE_NAME = "dse_watcher"
 
