@@ -1,6 +1,8 @@
 import asyncio
+from datetime import datetime, timezone
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from app.services.scraper import get_dse_data
+from app.core.database import snapshots_collection
 
 app = FastAPI()
 
@@ -8,11 +10,29 @@ app = FastAPI()
 latest_stocks = []
 
 async def scraper_task():
-    """Background task that runs forever to fetch DSE data."""
+    """Background task that runs forever to fetch and persist DSE data."""
     global latest_stocks
     while True:
-        print("Scraping DSE...")
-        latest_stocks = await get_dse_data()
+        try:
+            print(f"[{datetime.now()}] Scraping DSE...")
+            stocks = await get_dse_data()
+            
+            if stocks:
+                latest_stocks = stocks
+                
+                # Prepare the snapshot document for MongoDB
+                snapshot = {
+                    "timestamp": datetime.now(timezone.utc),
+                    "data": [s.model_dump() for s in stocks]
+                }
+                
+                # Persist to MongoDB
+                await snapshots_collection.insert_one(snapshot)
+                print(f"[{datetime.now()}] Persisted {len(stocks)} stocks to MongoDB.")
+            
+        except Exception as e:
+            print(f"Scraper task error: {e}")
+            
         await asyncio.sleep(60)  # Update every 1 minute
 
 @app.on_event("startup")

@@ -3,13 +3,15 @@ name = "dse-watcher"
 version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
-requires-python = ">=3.14"
+requires-python = ">=3.12"
 dependencies = [
     "bdshare>=1.2.1",
     "beautifulsoup4>=4.14.3",
     "fastapi>=0.135.1",
     "httpx>=0.28.1",
     "motor>=3.7.1",
+    "pandas>=2.3.3",
+    "pandas-ta>=0.4.71b0",
     "uvicorn>=0.42.0",
     "websockets>=16.0",
 ]

@@ -1,50 +1,76 @@
 
-import httpx
-from bs4 import BeautifulSoup
+import asyncio
+import pandas as pd
+import numpy as np
+from bdshare import get_current_trade_data
 from app.schemas.stock import StockData
+from typing import List
 
-async def get_dse_data():
-    url = "https://www.dsebd.org/latest_share_price_scroll_l.php"
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-    }
+class DataCleaner:
+    """
+    Industry-standard cleaner for DSE market data.
+    Handles NaN values, non-numeric strings, and scales data for Pydantic models.
+    """
     
-    async with httpx.AsyncClient(headers=headers) as client:
-        try:
-            response = await client.get(url, timeout=15.0)
-            soup = BeautifulSoup(response.text, 'html.parser')
-            
-            # Select the table using the classes from your screenshot
-            table = soup.select_one("table.shares-table")
-            if not table:
-                return []
-
-            stocks = []
-            # Find all rows in the table bodies
-            rows = table.find_all("tr")
-            
-            for row in rows:
-                cols = row.find_all("td")
-                # Based on your SS: 
-                # Col 0: #, Col 1: TRADING CODE (with <a>), Col 2: LTP*
-                if len(cols) >= 3:
-                    symbol_element = cols[1].find("a")
-                    if symbol_element:
-                        symbol = symbol_element.text.strip()
-                        # LTP (Last Traded Price) usually has commas
-                        raw_price = cols[2].text.strip().replace(',', '')
-                        
-                        try:
-                            price = float(raw_price) if raw_price and raw_price != "--" else 0.0
-                            stocks.append(StockData(
-                                symbol=symbol,
-                                price=price,
-                                change=cols[7].text.strip() # Change column
-                            ))
-                        except ValueError:
-                            continue
-            return stocks
-            
-        except Exception as e:
-            print(f"Scraper error: {e}")
+    @staticmethod
+    def clean_market_data(df: pd.DataFrame) -> List[StockData]:
+        if df is None or df.empty:
             return []
+            
+        # 1. Standardize columns (lowercase) to avoid key errors
+        df.columns = [c.lower() for c in df.columns]
+        
+        # 2. Handle non-numeric strings like '--' or ',' by converting to NaN first
+        # We only target the numeric columns we care about
+        numeric_cols = ['ltp', 'high', 'low', 'close', 'ycp', 'change', 'trade', 'value', 'volume']
+        
+        for col in numeric_cols:
+            if col in df.columns:
+                # Replace '--' with NaN and remove commas
+                df[col] = pd.to_numeric(df[col].astype(str).str.replace(',', ''), errors='coerce')
+        
+        # 3. Fill NaNs with sensible defaults
+        # Prices and metrics default to 0.0
+        df = df.fillna(0.0)
+        
+        # 4. Conversion to Pydantic models for validation
+        stocks = []
+        for _, row in df.iterrows():
+            try:
+                # Pydantic will handle the final type casting (e.g., float to int for volume)
+                stock = StockData(
+                    symbol=str(row['symbol']),
+                    ltp=float(row['ltp']),
+                    high=float(row['high']),
+                    low=float(row['low']),
+                    close=float(row['close']),
+                    ycp=float(row['ycp']),
+                    change=float(row['change']),
+                    trade=int(row['trade']),
+                    value=float(row['value']),
+                    volume=int(row['volume'])
+                )
+                stocks.append(stock)
+            except Exception as e:
+                # Log or skip individual rows that fail validation
+                print(f"Validation error for {row.get('symbol', 'unknown')}: {e}")
+                continue
+                
+        return stocks
+
+async def get_dse_data() -> List[StockData]:
+    """
+    Fetches and cleans trade data from DSE.
+    Wraps synchronous operations in asyncio.to_thread.
+    """
+    try:
+        # Fetching data using bdshare (synchronous)
+        df = await asyncio.to_thread(get_current_trade_data)
+        
+        # Cleaning data (synchronous, but fast for market data size)
+        # For very large data, we could also move this to a thread, but for ~400 stocks it's fine.
+        return DataCleaner.clean_market_data(df)
+
+    except Exception as e:
+        print(f"Scraper error: {e}")
+        return []
