@@ -23,3 +23,10 @@ dev = [
     "pytest>=9.0.2",
     "pytest-asyncio>=1.3.0",
 ]
+
+[project.scripts]
+dev = "app.dev_runner:main"
+test = "pytest:main"
+
+[tool.uv]
+package = true
